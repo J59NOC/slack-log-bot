@@ -100,6 +100,11 @@ REQUIRED_SLACK_SCOPES = [
     "files:read",
     "chat:write",
 ]
+# Only needed with CHANNEL_JOIN_MODE=auto, so missing it is a warning, not a
+# stop: an app set up before auto-join existed keeps working as it did.
+OPTIONAL_SLACK_SCOPES = {
+    "channels:join": "CHANNEL_JOIN_MODE=auto で public channel に自動参加するのに必要",
+}
 
 
 # ── Terminal helpers ──
@@ -292,6 +297,9 @@ def check_slack(env: dict[str, str]) -> dict[str, str]:
             print("    アプリを再インストールしてください。")
             fail("スコープ不足のため中断しました。")
         ok(f"必要なスコープ {len(REQUIRED_SLACK_SCOPES)} 個すべてを確認")
+        for scope, why in OPTIONAL_SLACK_SCOPES.items():
+            if scope not in granted:
+                warn(f"{scope} がありません（{why}）")
 
     channels = {}
     try:

@@ -4,6 +4,8 @@ import logging
 import re
 import time
 
+from slack_sdk.errors import SlackApiError
+
 logger = logging.getLogger(__name__)
 
 # Member lists change over time, so their cache expires. Channel and user info
@@ -173,3 +175,88 @@ def get_member_emails(client, channel_id: str) -> list[str]:
 
     _member_emails_cache[channel_id] = (time.monotonic(), emails)
     return emails
+
+
+def list_conversations(client, types: str = "public_channel,private_channel",
+                       exclude_archived: bool = True) -> list[dict]:
+    """Every channel the token can see, across all pages."""
+    channels: list[dict] = []
+    cursor = None
+    while True:
+        resp = client.conversations_list(
+            types=types, limit=200, cursor=cursor,
+            exclude_archived=exclude_archived,
+        )
+        channels.extend(resp.get("channels", []))
+        cursor = resp.get("response_metadata", {}).get("next_cursor")
+        if not cursor:
+            break
+    return channels
+
+
+def ensure_public_membership(client, mode: str, bot_handle: str = "bot") -> list[dict]:
+    """Bring the bot into every public channel it is not yet in.
+
+    mode="auto" joins them (needs the channels:join scope); mode="notify" only
+    logs which channels are missing and how to invite the bot; "off" does
+    nothing. Private channels are out of reach either way: Slack does not list
+    a private channel to a bot that is not in it, nor let the bot join one, so
+    those still need a member to `/invite` it.
+
+    Returns the channels the bot joined in this call.
+    """
+    if mode == "off":
+        return []
+
+    try:
+        public = list_conversations(client, types="public_channel")
+    except Exception as e:
+        logger.error(f"Could not list public channels to check membership: {e}")
+        return []
+
+    missing = [ch for ch in public if not ch.get("is_member")]
+    if not missing:
+        logger.info(f"Bot is already in all {len(public)} public channel(s)")
+        return []
+
+    if mode == "notify":
+        for ch in missing:
+            logger.warning(
+                f"#{ch['name']} ({ch['id']}) に bot が参加していないため記録されません。"
+                f"記録するにはチャンネルで `/invite @{bot_handle}` を実行してください。"
+            )
+        logger.warning(
+            f"未参加の public channel: {len(missing)} / {len(public)} 件"
+            "（CHANNEL_JOIN_MODE=auto にすると自動で参加します）"
+        )
+        return []
+
+    joined: list[dict] = []
+    for ch in missing:
+        if join_channel(client, ch["id"], ch.get("name", ch["id"])):
+            joined.append(ch)
+    logger.info(f"Joined {len(joined)} of {len(missing)} missing public channel(s)")
+    return joined
+
+
+def join_channel(client, channel_id: str, channel_name: str = "") -> bool:
+    """Join one public channel; log and carry on if Slack refuses."""
+    label = f"#{channel_name or channel_id}"
+    try:
+        client.conversations_join(channel=channel_id)
+        invalidate_channel(channel_id)
+        logger.info(f"Joined {label}")
+        return True
+    except SlackApiError as e:
+        error = e.response.get("error", "")
+        if error == "missing_scope":
+            logger.error(
+                f"Could not join {label}: the bot token lacks channels:join. "
+                "slack-app-manifest.yml を App Manifest に貼り直し、アプリを再インストールしてください。"
+            )
+        else:
+            logger.warning(f"Could not join {label}: {error or e}")
+        return False
+    except Exception as e:
+        logger.warning(f"Could not join {label}: {e}")
+        return False

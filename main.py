@@ -15,6 +15,8 @@ from google_drive import DriveHandler
 from collector import fetch_channel_messages
 from slack_utils import (
     _user_info_cache,
+    ensure_public_membership,
+    join_channel,
     get_channel_info,
     get_member_emails,
     get_user_info,
@@ -334,6 +336,30 @@ def handle_channel_rename(event, client, logger):
         logger.info(f"Followed channel rename to #{new_name}")
 
 
+@app.event("channel_created")
+@app.event("channel_unarchive")
+def handle_channel_appeared(event, client, logger):
+    """Join a public channel as soon as it can be logged.
+
+    channel_created carries the channel as an object, channel_unarchive as a
+    bare id; both only fire for public channels.
+    """
+    channel = event.get("channel")
+    channel_id = channel.get("id", "") if isinstance(channel, dict) else (channel or "")
+    if not channel_id:
+        return
+    name = channel.get("name", "") if isinstance(channel, dict) else ""
+    name = name or get_channel_info(client, channel_id)["name"]
+
+    if config.CHANNEL_JOIN_MODE == "auto":
+        join_channel(client, channel_id, name)
+    elif config.CHANNEL_JOIN_MODE == "notify":
+        logger.warning(
+            f"#{name} ({channel_id}) が利用可能になりました。記録するには "
+            f"`/invite @{bot_handle(client)}` を実行してください。"
+        )
+
+
 @app.event("app_mention")
 def handle_mention(event, client, say, logger):
     """Handle @bot mentions. Commands:
@@ -406,9 +432,8 @@ def handle_mention(event, client, say, logger):
 
 def _backfill_channel(client, channel_id: str, channel_name: str, days: int):
     """Collect past messages for a single channel."""
-    sheets.register_channel(
-        channel_id, get_channel_info(client, channel_id).get("is_private", False)
-    )
+    is_private = get_channel_info(client, channel_id).get("is_private", False)
+    sheets.register_channel(channel_id, is_private)
     member_emails = get_member_emails(client, channel_id)
 
     # Attachments of messages already recorded would be downloaded and
@@ -432,6 +457,15 @@ def _backfill_channel(client, channel_id: str, channel_name: str, days: int):
 
 def main():
     logger.info("Starting Slack Log Bot...")
+    logger.info(f"Channel join mode: {config.CHANNEL_JOIN_MODE}")
+    # In the background: a large workspace means many joins, and messages
+    # should start being logged without waiting for them.
+    threading.Thread(
+        target=lambda: ensure_public_membership(
+            app.client, config.CHANNEL_JOIN_MODE, bot_handle(app.client)
+        ),
+        daemon=True,
+    ).start()
     logger.info("Bot is listening for messages via Socket Mode.")
     handler = SocketModeHandler(app, config.SLACK_APP_TOKEN)
     handler.start()

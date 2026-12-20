@@ -96,5 +96,19 @@ os.environ["GOOGLE_OAUTH_CLIENT_FILE"] = GOOGLE_OAUTH_CLIENT_FILE
 
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Tokyo")
 
+# What to do about public channels the bot is not in:
+#   auto   — join them (needs the channels:join scope), and join new ones as
+#            they are created, so every public channel is logged
+#   notify — leave them, but log each one with the `/invite` to run
+#   off    — say nothing; only channels the bot was invited to are logged
+# Per profile: with a public and a private bot side by side, only one of them
+# should join everything, or public channels end up logged twice.
+CHANNEL_JOIN_MODE = os.environ.get("CHANNEL_JOIN_MODE", "auto").strip().lower() or "auto"
+if CHANNEL_JOIN_MODE not in ("auto", "notify", "off"):
+    sys.exit(
+        f"[設定エラー] CHANNEL_JOIN_MODE={CHANNEL_JOIN_MODE} は使えません。"
+        "auto / notify / off のいずれかを指定してください。"
+    )
+
 # File download size limit (50MB)
 MAX_FILE_SIZE = 50 * 1024 * 1024
