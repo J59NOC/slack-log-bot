@@ -11,6 +11,7 @@ Slack無料プランではメッセージ履歴が一定期間で消えてしま
 
 - **リアルタイム収集** — Socket Modeで常駐し、投稿を即時記録。ファイルアップロードはバックグラウンド処理のためメッセージ順序が崩れない
 - **週次定期収集** — 毎週自動で過去1週間のメッセージを収集
+- **public channel への自動参加** — bot が未参加の public channel と新しく作られた public channel に自動で参加（`CHANNEL_JOIN_MODE=auto`、既定）。`notify` なら参加せず、未参加の channel と `/invite` の案内をログに出す
 - **過去履歴の一括取り込み** — Slackコマンドまたはスクリプトで既存メッセージをバックフィル
 - **Slackコマンド** — botにメンションしてURL表示・バックフィルを実行
 - **スレッド対応** — 親メッセージとスレッド返信を隣接して記録。返信は背景色で区別し、**折りたたんで隠せる**。親メッセージには返信数を表示
@@ -277,6 +278,12 @@ App-Level Token だけはマニフェストで作れないため、手動で生�
 3. 表示される **Bot User OAuth Token**（`xoxb-...`）を控えておく
 4. 記録したいチャンネルにbotを招待: `/invite @slack-log-bot-private`
    > プライベートチャンネルにも忘れずに招待してください
+   >
+   > public channel は招待しなくても構いません。bot は起動時に未参加の public channel へ自動で参加し、
+   > その後に作られた channel やアーカイブを解除した channel にも参加します（`CHANNEL_JOIN_MODE=auto`、既定）。
+   > `.env` で `CHANNEL_JOIN_MODE=notify` にすると参加せず、未参加の channel ごとに `/invite` の案内をログ（stdout）に出します。
+   > private channel は Slack の仕様で bot から見えず自分から参加もできないため、どのモードでも招待が必要です。
+   > 複数 bot を動かす場合は、public channel を記録する bot だけを `auto` にしてください。
 
 <details>
 <summary><b>マニフェストを使わず手動で設定する場合（既存アプリに追加するときなど）</b></summary>
@@ -288,6 +295,7 @@ App-Level Token だけはマニフェストで作れないため、手動で生�
 | `app_mentions:read` | botへのメンションイベント受信（`app_mention` イベントに必須） |
 | `channels:history` | パブリックチャンネルのメッセージ履歴読み取り |
 | `channels:read` | チャンネル情報（名前等）の取得 |
+| `channels:join` | public channel への自動参加（`CHANNEL_JOIN_MODE=auto` のとき） |
 | `groups:history` | プライベートチャンネルのメッセージ履歴読み取り |
 | `groups:read` | プライベートチャンネル情報の取得 |
 | `users:read` | 表示名の取得 |
@@ -302,6 +310,7 @@ App-Level Token だけはマニフェストで作れないため、手動で生�
 - `app_mention` — botへのメンション（コマンド応答に必要）
 - `member_joined_channel` — メンバー参加時に共有を自動追加
 - `member_left_channel` — メンバー退出時に共有を自動解除
+- `channel_created` / `channel_unarchive` — public channel への自動参加（`CHANNEL_JOIN_MODE=auto` のとき）
 - `channel_rename` / `group_rename` — チャンネル名変更に追従
 - `user_change` — 表示名の変更に追従
 

@@ -22,8 +22,11 @@ from google_sheets import SheetsHandler
 from google_drive import DriveHandler
 from collector import fetch_channel_messages
 from slack_utils import (
+    ensure_public_membership,
     get_member_emails,
     install_retry_handlers,
+    join_channel,
+    list_conversations,
 )
 
 logging.basicConfig(
@@ -46,22 +49,38 @@ def backfill(
     # posted with a bot token, which carries no subtype to filter on.
     bot_user_ids = (client.auth_test().get("user_id", ""),)
 
-    # Get channels
-    channels = []
-    cursor = None
-    while True:
-        resp = client.conversations_list(
-            types="public_channel,private_channel",
-            limit=200,
-            cursor=cursor,
+    # Join the public channels the bot is missing first, or the listing below
+    # leaves them out and their history is skipped without a word. With
+    # --channel, only that one: asking for one channel should not put the bot
+    # into every other.
+    if channel_filter:
+        wanted = channel_filter.lstrip("#")
+        target = next(
+            (ch for ch in list_conversations(client, types="public_channel")
+             if ch["name"] == wanted and not ch.get("is_member")),
+            None,
         )
-        channels.extend(resp["channels"])
-        cursor = resp.get("response_metadata", {}).get("next_cursor")
-        if not cursor:
-            break
+        if target and config.CHANNEL_JOIN_MODE == "auto":
+            join_channel(client, target["id"], target["name"])
+    else:
+        ensure_public_membership(client, config.CHANNEL_JOIN_MODE)
 
-    listed_channels = channels
+    # Archived channels too: their history can still be read, and a backfill
+    # is how a channel archived before the bot ran gets into the log at all.
+    listed_channels = list_conversations(client, exclude_archived=False)
     channels = [ch for ch in listed_channels if ch.get("is_member")]
+    if not channel_filter:
+        skipped = [
+            ch["name"] for ch in listed_channels
+            if not ch.get("is_member")
+            and not (public_only and (ch.get("is_private") or ch.get("is_group")))
+        ]
+        if skipped:
+            logger.warning(
+                f"bot が未参加のため対象外: {len(skipped)} 件 "
+                f"({', '.join('#' + n for n in skipped[:20])}"
+                f"{' ...' if len(skipped) > 20 else ''})"
+            )
 
     if public_only:
         channels = [

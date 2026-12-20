@@ -27,8 +27,10 @@ from google_sheets import SheetsHandler
 from google_drive import DriveHandler
 from collector import fetch_channel_messages
 from slack_utils import (
+    ensure_public_membership,
     get_member_emails,
     install_retry_handlers,
+    list_conversations,
 )
 
 # A container's filesystem is read-only to the bot and its stdout is already
@@ -57,21 +59,12 @@ def collect(
     # posted with a bot token, which carries no subtype to filter on.
     bot_user_ids = (client.auth_test().get("user_id", ""),)
 
-    # Get channels the bot is a member of
-    channels = []
-    cursor = None
-    while True:
-        resp = client.conversations_list(
-            types="public_channel,private_channel",
-            limit=200,
-            cursor=cursor,
-        )
-        channels.extend(resp["channels"])
-        cursor = resp.get("response_metadata", {}).get("next_cursor")
-        if not cursor:
-            break
+    # Catch public channels the realtime bot missed (created while it was
+    # down, say) before listing, so this run already collects them.
+    ensure_public_membership(client, config.CHANNEL_JOIN_MODE)
 
-    channels = [ch for ch in channels if ch.get("is_member")]
+    # Get channels the bot is a member of
+    channels = [ch for ch in list_conversations(client) if ch.get("is_member")]
 
     if public_only:
         channels = [

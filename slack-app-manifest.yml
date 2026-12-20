@@ -55,6 +55,8 @@ oauth_config:
     - channels:history
     # チャンネル情報（名前等）の取得
     - channels:read
+    # public channel への自動参加（CHANNEL_JOIN_MODE=auto のとき）
+    - channels:join
     # プライベートチャンネルのメッセージ履歴読み取り
     - groups:history
     # プライベートチャンネル情報・メンバー一覧の取得
@@ -81,6 +83,9 @@ settings:
     - member_joined_channel
     # メンバー退出 → 共有を自動で解除
     - member_left_channel
+    # public channel の作成・アーカイブ解除 → 自動参加（CHANNEL_JOIN_MODE=auto）
+    - channel_created
+    - channel_unarchive
     # チャンネル名変更 → スプレッドシート/フォルダ名を追従
     - channel_rename
     - group_rename
